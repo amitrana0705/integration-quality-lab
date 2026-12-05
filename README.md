@@ -58,6 +58,7 @@ ORDER_TEST_URL=http://127.0.0.1:8000 FULFILMENT_TEST_URL=http://127.0.0.1:8001 \
 
 ## Design and contracts
 
+- [Pull request review and approval automation](docs/pr-automation.md)
 - [Architecture decisions and limitations](docs/architecture.md)
 - [Business scenario and system boundaries](docs/business-scenario.md)
 - [Acceptance criteria and integration risks](docs/acceptance-criteria.md)
