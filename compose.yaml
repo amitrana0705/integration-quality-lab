@@ -1,0 +1,28 @@
+services:
+  orders:
+    build: .
+    command: python -m uvicorn lab.orders:configured_app --factory --host 0.0.0.0 --port 8000
+    environment:
+      ORDERS_DB: /data/orders.sqlite3
+      FULFILMENT_URL: http://fulfilment:8001
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - orders-data:/data
+    depends_on:
+      - fulfilment
+
+  fulfilment:
+    build: .
+    command: python -m uvicorn lab.fulfilment:configured_app --factory --host 0.0.0.0 --port 8001
+    environment:
+      FULFILMENT_DB: /data/fulfilment.sqlite3
+      LAB_FAULTS: "1"
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - fulfilment-data:/data
+
+volumes:
+  orders-data:
+  fulfilment-data:

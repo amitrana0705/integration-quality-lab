@@ -41,7 +41,7 @@ A real storefront, payment provider, inventory system, and warehouse are outside
 8. The client checks delivery status.
 9. Tests verify the destination record and its mapped values.
 
-Processing may complete after the initial submission response. The API contract and architecture decisions will define the execution model.
+Processing may complete after the initial submission response. The [architecture decisions](architecture.md) describe the worker and persistence model.
 
 ## Example Mapping
 

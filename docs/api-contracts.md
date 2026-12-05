@@ -2,7 +2,7 @@
 
 ## Status
 
-Design specification for the initial lab. These interfaces are not yet implemented.
+These rules define the two implemented service interfaces.
 
 ## Services
 
@@ -265,8 +265,7 @@ Failure codes:
 
 ## Invalid and Conflicting Request Examples
 
-These examples describe expected behaviour for future API tests.
-They are not evidence of executed requests.
+The live API tests exercise both examples.
 
 ### Invalid quantity
 
@@ -364,6 +363,4 @@ behavioural test.
 
 ## Architecture Follow-up
 
-The architecture document will define persistence, scheduling, concurrency control, and process-restart behaviour.
-
-This contract does not claim crash recovery or production availability guarantees.
+See the [architecture decisions](architecture.md) for persistence, scheduling, concurrency control, and process restart behaviour.

@@ -4,7 +4,7 @@
 
 Define observable outcomes for the order-to-fulfilment integration and connect integration risks to planned tests.
 
-These criteria describe required behaviour. They do not indicate that the behaviour is already implemented or tested.
+The live HTTP suite in [tests/test_e2e.py](../tests/test_e2e.py) references the criteria below.
 
 ## Reference
 
@@ -177,12 +177,12 @@ Priority reflects business impact within this lab.
 - Retry tests must assert attempt counts and final outcomes.
 - Failure simulations must have controlled, repeatable behaviour.
 - Tests must use isolated synthetic data.
-- Automated tests will reference the acceptance criterion they verify.
+- Automated tests reference the acceptance criterion they verify.
 - Test reports demonstrate executed checks; this document defines intended checks.
 
-## Decisions Required Before Implementation
+## Contract and architecture decisions
 
-The API contracts and architecture decisions must specify:
+The [API contracts](api-contracts.md) and [architecture decisions](architecture.md) specify:
 
 - Endpoint paths, HTTP status codes, and error formats.
 - Identifier length limits and whitespace handling.
