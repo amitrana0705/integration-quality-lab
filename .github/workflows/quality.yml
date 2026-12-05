@@ -24,6 +24,8 @@ jobs:
           python scripts/validate_examples.py
       - name: Test with isolated service processes
         run: python -m pytest --junitxml=reports/local.xml
+      - name: Test PR automation policies
+        run: node --test scripts/automation/pr-agents.test.cjs
       - name: Start Compose services
         run: docker compose up --build -d
       - name: Test against Compose services
