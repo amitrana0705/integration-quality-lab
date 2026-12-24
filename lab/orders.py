@@ -21,6 +21,7 @@ FAILURES = {
     "RETRY_EXHAUSTED": "Delivery could not be confirmed within three attempts.",
     "DOWNSTREAM_REJECTED": "Fulfilment rejected the delivery.",
     "DOWNSTREAM_PROTOCOL_ERROR": "Fulfilment returned a response that did not match the order.",
+    "WORKER_ERROR": "The order worker could not process the delivery.",
 }
 
 
@@ -71,6 +72,8 @@ async def send(client, payload, correlation):
         )
     except (httpx.NetworkError, httpx.TimeoutException, httpx.RemoteProtocolError):
         return "retry"
+    except httpx.HTTPError:
+        return "DOWNSTREAM_PROTOCOL_ERROR"
     if response.status_code in {502, 503, 504}:
         return "retry"
     if response.status_code not in {200, 201}:
@@ -131,8 +134,26 @@ def claim(path):
         return row
 
 
+def fail_worker_order(path, row):
+    with database(path, write=True) as db:
+        updated = db.execute(
+            "UPDATE orders SET status = 'FAILED', failure = 'WORKER_ERROR' "
+            "WHERE id = ? AND status = 'PROCESSING'",
+            (row["id"],),
+        ).rowcount
+        if updated:
+            db.execute(
+                "UPDATE attempts SET outcome = 'WORKER_ERROR' "
+                "WHERE order_id = ? AND cycle = ? AND outcome = 'started'",
+                (row["id"], row["cycle"]),
+            )
+    if updated:
+        event("worker_failed", row, outcome="WORKER_ERROR")
+
+
 async def worker(path, client, wait):
     while True:
+        row = None
         try:
             row = claim(path)
             if row is not None:
@@ -140,6 +161,13 @@ async def worker(path, client, wait):
                 continue
         except sqlite3.Error:
             logger.exception("Order worker could not access its database")
+        except Exception:
+            logger.exception("Order worker encountered an unexpected error")
+            if row is not None:
+                try:
+                    fail_worker_order(path, row)
+                except sqlite3.Error:
+                    logger.exception("Order worker could not mark the order as failed")
         await asyncio.sleep(0.1)
 
 
@@ -166,14 +194,26 @@ def create_app(path: Path, fulfilment_url, *, transport=None, wait=asyncio.sleep
             base_url=fulfilment_url, timeout=2, transport=transport, trust_env=False
         ) as client:
             task = asyncio.create_task(worker(path, client, wait))
+            app.state.worker_task = task
             try:
                 yield
             finally:
                 task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+                try:
+                    with suppress(asyncio.CancelledError):
+                        await task
+                finally:
+                    app.state.worker_task = None
 
     app = api(lifespan)
+    app.state.worker_task = None
+
+    @app.get("/health")
+    async def health():
+        task = app.state.worker_task
+        if task is None or task.done():
+            return JSONResponse({"status": "unavailable"}, status_code=503)
+        return {"status": "ok"}
 
     @app.post("/orders")
     async def accept(request: Request):

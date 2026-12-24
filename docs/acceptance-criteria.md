@@ -38,6 +38,21 @@ then:
 Test cases must include zero, negative, fractional, string, null,
 and boolean quantities.
 
+#### Draft quantity validation cases for `POST /orders`
+
+| Case | `quantity` value | Classification | Expected result | Requirement citation |
+|---|---|---|---|---|
+| Minimum boundary minus one | `0` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | OpenAPI minimum: `minimum: 1` in `contracts/order-api.yaml`; AC-002 |
+| Negative quantity | `-1` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | AC-002 |
+| Fractional quantity | `0.5` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | OpenAPI integer type; AC-002 |
+| String quantity | `"2"` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | OpenAPI integer type and strict JSON typing; AC-002 |
+| Null quantity | `null` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | Required integer field; AC-002 |
+| Boolean quantity | `true` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | OpenAPI integer type and strict JSON typing; AC-002 |
+| Integral JSON number represented by a float | `2.0` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | OpenAPI integer type; AC-002 |
+| Maximum boundary plus one | `10001` | Invalid | HTTP 422 with `VALIDATION_ERROR`; no order or fulfilment record is created | OpenAPI maximum: `maximum: 10000` in `contracts/order-api.yaml`; AC-002 |
+| Minimum boundary | `1` | Valid | HTTP 202 for a new request; order accepted for delivery | OpenAPI minimum: `minimum: 1` in `contracts/order-api.yaml`; AC-001 |
+| Maximum boundary | `10000` | Valid | HTTP 202 for a new request; order accepted for delivery | OpenAPI maximum: `maximum: 10000` in `contracts/order-api.yaml`; AC-001 |
+
 ### AC-003 — Repeated submission
 
 Given an order already accepted with an idempotency key,
