@@ -13,6 +13,35 @@ tags:
   - name: Orders
 
 paths:
+  /health:
+    get:
+      operationId: orderWorkerHealth
+      summary: Check order worker health
+      description: Returns unavailable unless the background order worker is running.
+      responses:
+        '200':
+          description: The order worker is running
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerHealth'
+              example:
+                status: ok
+        '503':
+          description: The order worker is not running
+          headers:
+            X-Correlation-ID:
+              $ref: '#/components/headers/CorrelationId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkerHealth'
+              example:
+                status: unavailable
+
   /orders:
     post:
       tags: [Orders]
@@ -284,6 +313,16 @@ components:
               minLength: 1
             replayEligible:
               type: boolean
+
+    WorkerHealth:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
 
     Error:
       type: object

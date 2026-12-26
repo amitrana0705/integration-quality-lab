@@ -246,6 +246,11 @@ Failure codes:
 - RETRY_EXHAUSTED
 - DOWNSTREAM_REJECTED
 - DOWNSTREAM_PROTOCOL_ERROR
+- WORKER_ERROR
+
+`GET /health` returns HTTP 200 while the background order worker is running
+and HTTP 503 if it has stopped. A worker-level processing failure marks only
+the current order FAILED with `WORKER_ERROR`; it does not stop later deliveries.
 
 ## Availability and Correlation Clarifications
 
