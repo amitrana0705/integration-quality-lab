@@ -50,9 +50,19 @@ def launch(stack, module, log, **settings):
         bound.bind(("127.0.0.1", 0))
         port = bound.getsockname()[1]
         process = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", f"lab.{module}:configured_app",
-             "--factory", "--fd", str(bound.fileno())],
-            cwd=ROOT, pass_fds=(bound.fileno(),), stdout=log, stderr=log,
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                f"lab.{module}:configured_app",
+                "--factory",
+                "--fd",
+                str(bound.fileno()),
+            ],
+            cwd=ROOT,
+            pass_fds=(bound.fileno(),),
+            stdout=log,
+            stderr=log,
             env={**os.environ, **settings},
         )
         stack.callback(stop, process)
@@ -66,7 +76,7 @@ def eventually(action, predicate, timeout=16):
             result = action()
             if predicate(result):
                 return result
-        except httpx.ConnectError:
+        except (httpx.ConnectError, httpx.ReadError, httpx.RemoteProtocolError):
             pass
         if time.monotonic() >= deadline:
             pytest.fail("Timed out waiting for the expected API state")
@@ -84,15 +94,27 @@ def services(tmp_path_factory):
         if not order_url:
             log = stack.enter_context((directory / "services.log").open("w+"))
             fulfilment_url = launch(
-                stack, "fulfilment", log, FULFILMENT_DB=str(directory / "fulfilment.db"), LAB_FAULTS="1"
+                stack,
+                "fulfilment",
+                log,
+                FULFILMENT_DB=str(directory / "fulfilment.db"),
+                LAB_FAULTS="1",
             )
             order_url = launch(
-                stack, "orders", log, ORDERS_DB=str(directory / "orders.db"),
+                stack,
+                "orders",
+                log,
+                ORDERS_DB=str(directory / "orders.db"),
                 FULFILMENT_URL=fulfilment_url,
             )
         order = stack.enter_context(httpx.Client(base_url=order_url, trust_env=False))
-        fulfilment = stack.enter_context(httpx.Client(base_url=fulfilment_url, trust_env=False))
-        eventually(lambda: order.get("/orders/readiness"), lambda response: response.status_code == 404)
+        fulfilment = stack.enter_context(
+            httpx.Client(base_url=fulfilment_url, trust_env=False)
+        )
+        eventually(
+            lambda: order.get("/orders/readiness"),
+            lambda response: response.status_code == 404,
+        )
         eventually(
             lambda: fulfilment.get("/fulfilment-orders/readiness"),
             lambda response: response.status_code == 404,
@@ -104,23 +126,40 @@ def services(tmp_path_factory):
 def scenario(services):
     order, fulfilment, _ = services
     uid = uuid4().hex
-    yield order, fulfilment, {"orderId": uid, "productId": "CHAIR-001", "quantity": 2}, {
-        "Idempotency-Key": f"key-{uid}", "X-Correlation-ID": f"corr-{uid}",
-    }
+    yield (
+        order,
+        fulfilment,
+        {"orderId": uid, "productId": "CHAIR-001", "quantity": 2},
+        {
+            "Idempotency-Key": f"key-{uid}",
+            "X-Correlation-ID": f"corr-{uid}",
+        },
+    )
     fault(fulfilment, "off")
 
 
 def fault(fulfilment, mode, count=None):
-    assert fulfilment.put("/lab/fault", json={"mode": mode, "count": count}).status_code == 200
+    assert (
+        fulfilment.put("/lab/fault", json={"mode": mode, "count": count}).status_code
+        == 200
+    )
 
 
 def submit(order, payload, headers, code):
-    return checked(order.post("/orders", json=payload, headers=headers), "order", "/orders", "post", code)
+    return checked(
+        order.post("/orders", json=payload, headers=headers),
+        "order",
+        "/orders",
+        "post",
+        code,
+    )
 
 
 def status(order, uid, expected):
     return eventually(
-        lambda: checked(order.get(f"/orders/{uid}"), "order", "/orders/{orderId}", "get", 200),
+        lambda: checked(
+            order.get(f"/orders/{uid}"), "order", "/orders/{orderId}", "get", 200
+        ),
         lambda body: body["status"] == expected,
     )
 
@@ -129,10 +168,17 @@ def destination(fulfilment, payload, code):
     uid = payload["orderId"]
     body = checked(
         fulfilment.get(f"/fulfilment-orders/{uid}"),
-        "fulfilment", "/fulfilment-orders/{externalOrderId}", "get", code,
+        "fulfilment",
+        "/fulfilment-orders/{externalOrderId}",
+        "get",
+        code,
     )
     if code == 200:
-        assert body == {"externalOrderId": uid, "sku": payload["productId"], "units": payload["quantity"]}
+        assert body == {
+            "externalOrderId": uid,
+            "sku": payload["productId"],
+            "units": payload["quantity"],
+        }
     return body
 
 
@@ -145,23 +191,40 @@ def test_happy_path_and_duplicate(scenario, services):
     order, fulfilment, payload, headers = scenario
     uid = payload["orderId"]
     with ThreadPoolExecutor(max_workers=6) as pool:
-        responses = list(pool.map(lambda _: order.post("/orders", json=payload, headers=headers), range(6)))
+        responses = list(
+            pool.map(
+                lambda _: order.post("/orders", json=payload, headers=headers), range(6)
+            )
+        )
     assert sorted(response.status_code for response in responses) == [200] * 5 + [202]
     accepted = next(response for response in responses if response.status_code == 202)
     assert accepted.headers["Location"] == f"/orders/{uid}"
     assert checked(accepted, "order", "/orders", "post", 202)["status"] == "PENDING"
-    duplicate = order.post("/orders", json=payload, headers={**headers, "X-Correlation-ID": "new"})
+    duplicate = order.post(
+        "/orders", json=payload, headers={**headers, "X-Correlation-ID": "new"}
+    )
     assert duplicate.headers["X-Correlation-ID"] == "new"
-    assert checked(duplicate, "order", "/orders", "post", 200)["correlationId"] == headers["X-Correlation-ID"]
-    assert submit(order, {**payload, "quantity": 3}, headers, 409)["code"] == "IDEMPOTENCY_CONFLICT"
-    assert submit(order, payload, {**headers, "Idempotency-Key": "other"}, 409)["code"] == "ORDER_ID_CONFLICT"
+    assert (
+        checked(duplicate, "order", "/orders", "post", 200)["correlationId"]
+        == headers["X-Correlation-ID"]
+    )
+    assert (
+        submit(order, {**payload, "quantity": 3}, headers, 409)["code"]
+        == "IDEMPOTENCY_CONFLICT"
+    )
+    assert (
+        submit(order, payload, {**headers, "Idempotency-Key": "other"}, 409)["code"]
+        == "ORDER_ID_CONFLICT"
+    )
     assert status(order, uid, "DELIVERED")["attemptCount"] == 1
     destination(fulfilment, payload, 200)
     assert replay(order, uid).status_code == 409
     _, _, directory = services
     if not os.getenv("ORDER_TEST_URL"):
         with sqlite3.connect(directory / "fulfilment.db") as db:
-            assert db.execute("SELECT COUNT(*) FROM fulfilment WHERE externalOrderId = ?", (uid,)).fetchone() == (1,)
+            assert db.execute(
+                "SELECT COUNT(*) FROM fulfilment WHERE externalOrderId = ?", (uid,)
+            ).fetchone() == (1,)
         logs = (directory / "services.log").read_text()
         assert '"event": "attempt_finished"' in logs
         assert headers["X-Correlation-ID"] in logs
@@ -171,7 +234,10 @@ def test_happy_path_and_duplicate(scenario, services):
 def test_invalid_quantity(scenario, quantity):
     """AC-002."""
     order, fulfilment, payload, headers = scenario
-    assert submit(order, {**payload, "quantity": quantity}, headers, 422)["code"] == "VALIDATION_ERROR"
+    assert (
+        submit(order, {**payload, "quantity": quantity}, headers, 422)["code"]
+        == "VALIDATION_ERROR"
+    )
     assert order.get(f"/orders/{payload['orderId']}").status_code == 404
     destination(fulfilment, payload, 404)
     submit(order, payload, headers, 202)
@@ -180,15 +246,31 @@ def test_invalid_quantity(scenario, quantity):
 
 def test_request_errors(scenario):
     order, _, payload, headers = scenario
-    assert submit(order, {**payload, "productId": ""}, headers, 422)["code"] == "VALIDATION_ERROR"
-    assert submit(order, {"orderId": payload["orderId"]}, headers, 422)["code"] == "VALIDATION_ERROR"
-    assert submit(order, {**payload, "extra": 1}, headers, 422)["code"] == "VALIDATION_ERROR"
+    assert (
+        submit(order, {**payload, "productId": ""}, headers, 422)["code"]
+        == "VALIDATION_ERROR"
+    )
+    assert (
+        submit(order, {"orderId": payload["orderId"]}, headers, 422)["code"]
+        == "VALIDATION_ERROR"
+    )
+    assert (
+        submit(order, {**payload, "extra": 1}, headers, 422)["code"]
+        == "VALIDATION_ERROR"
+    )
     assert submit(order, payload, {}, 422)["code"] == "VALIDATION_ERROR"
-    malformed = order.post("/orders", content="{", headers={**headers, "Content-Type": "application/json"})
+    malformed = order.post(
+        "/orders", content="{", headers={**headers, "Content-Type": "application/json"}
+    )
     assert checked(malformed, "order", "/orders", "post", 400)["code"] == "INVALID_JSON"
     wrong_type = order.post("/orders", content=json.dumps(payload), headers=headers)
-    assert checked(wrong_type, "order", "/orders", "post", 415)["code"] == "UNSUPPORTED_MEDIA_TYPE"
-    invalid_corr = order.post("/orders", json=payload, headers={**headers, "X-Correlation-ID": "?"})
+    assert (
+        checked(wrong_type, "order", "/orders", "post", 415)["code"]
+        == "UNSUPPORTED_MEDIA_TYPE"
+    )
+    invalid_corr = order.post(
+        "/orders", json=payload, headers={**headers, "X-Correlation-ID": "?"}
+    )
     body = checked(invalid_corr, "order", "/orders", "post", 422)
     assert body["correlationId"] == invalid_corr.headers["X-Correlation-ID"]
 
@@ -243,6 +325,7 @@ def test_exhaustion_and_replay(scenario, services, mode):
     if not os.getenv("ORDER_TEST_URL"):
         with sqlite3.connect(directory / "orders.db") as db:
             history = db.execute(
-                "SELECT cycle, attempt FROM attempts WHERE order_id = ? ORDER BY cycle, attempt", (uid,)
+                "SELECT cycle, attempt FROM attempts WHERE order_id = ? ORDER BY cycle, attempt",
+                (uid,),
             ).fetchall()
         assert history == [(1, 1), (1, 2), (1, 3), (2, 1)]
